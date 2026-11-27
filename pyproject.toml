@@ -1,0 +1,44 @@
+[project]
+name = "wonderful-agent"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Daniel Bandala", email = "daniel_4515@hotmail.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "email-validator>=2.4.0",
+    "fastapi>=0.165.0",
+    "langchain>=1.5.2",
+    "langchain-openai>=1.8.5",
+    "openai>=3.60.0",
+    "pinecone>=10.3.0",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.3",
+    "python-dotenv>=1.2.4",
+    "tenacity>=9.2.1",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[project.scripts]
+wonderful-agent = "wonderful_agent:main"
+ingest-kb = "wonderful_agent.kb.cli:main"
+search-kb = "wonderful_agent.retrieval.cli:main"
+agent-api = "wonderful_agent.api.app:main"
+
+[project.optional-dependencies]
+ui = [
+    "gradio>=6.32.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.19,<0.13.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+    "pytest-mock>=3.17.0",
+]
