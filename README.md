@@ -6,8 +6,9 @@ model and LangChain's bounded tool loop to search the directory.
 
 This is a prototype, not a medical or appointment service. The dataset's
 availability is directory hours, not live slots, and may be stale. There is no
-booking, diagnosis, treatment advice, voice, or frontend. The `wonderful-agent`
-command remains a placeholder; use `agent-api` for the HTTP service.
+booking, diagnosis, treatment advice, or voice. A local Gradio frontend is
+available for testing. The `wonderful-agent` command remains a placeholder;
+use `agent-api` for the HTTP service.
 
 ## Requirements
 
@@ -105,7 +106,11 @@ curl -N -X POST http://127.0.0.1:8000/api/v1/conversations/CONVERSATION_ID/turns
 ```
 
 The second response is `text/event-stream`: `started`, zero or more `status`
-events, `answer`, then `done`; failures produce a terminal `error` instead.
+and `activity` events, `answer`, then `done`; failures produce a terminal
+`error` instead. An `activity` event reports the `search_doctors` tool's
+`started`, `completed`, or `failed` state. Completion includes
+`candidate_count`, the number retrieved before name filtering; it is not the
+final match count. Activity does not include search text or filters.
 Each event has JSON `data`. Heartbeat comments may appear. Progress is streamed,
 but the answer is buffered until the agent completes; it is not token streaming.
 The `answer` contains `text` and `records`: render record fields as text, not
@@ -141,6 +146,40 @@ completed turns, and disappear on restart. At most 100 sessions and 100 turn
 IDs per session are accepted. Failed or cancelled turns do not enter history;
 an answer committed just before a disconnect can be recovered via the status
 endpoint. Cancellation of external requests is best effort.
+
+### Test with the local Gradio UI
+
+Install the optional frontend dependencies:
+
+```bash
+uv sync --dev --extra ui
+```
+
+Ingest the example data and start `uv run agent-api` as described above. In a
+second terminal run:
+
+```bash
+uv run --extra ui agent-ui
+```
+
+Open `http://127.0.0.1:7860`. The UI connects server-to-server to the local
+API (default `http://127.0.0.1:8000`); set `AGENT_API_URL` to another HTTP
+localhost origin if needed. No browser CORS change is required. Each page has
+its own in-memory conversation. The new-conversation button deletes the idle
+API session; refreshing or closing the page loses UI state and abandoned API
+sessions expire after their idle timeout.
+
+The interface streams status and tool activity, then shows the buffered final
+answer and returned directory records. Records are possible matches, not
+citations or confirmed availability. If a stream is interrupted, the UI checks
+the turn's status without resubmitting it. Use **Check turn status** if the
+outcome remains unknown or running; reset is possible once the session is idle.
+Failed or expired sessions are reported rather than silently replaced.
+
+Both servers are unauthenticated and bound to loopback; other local processes
+may access them. Sharing and Gradio analytics are disabled. Use only synthetic
+data, never expose either service to an untrusted network, and remember that
+live queries use OpenAI and Pinecone and may incur charges.
 
 The model decides when to call the search tool and extract filters or a
 doctor's name; it can make mistakes. Named matches are checked against returned
@@ -190,6 +229,7 @@ Settings are loaded from environment variables or `.env`:
 | `EMBEDDING_BATCH_SIZE` | `100` | Records per embedding request |
 | `UPSERT_BATCH_SIZE` | `100` | Vectors per Pinecone upsert batch |
 | `LOG_LEVEL` | `INFO` | Application log level |
+| `AGENT_API_URL` | `http://127.0.0.1:8000` | Loopback HTTP API origin used by the UI |
 
 ## Tests
 
@@ -206,6 +246,7 @@ uv run pytest
 - `src/wonderful_agent/retrieval/` - semantic search and CLI
 - `src/wonderful_agent/agent/` - bounded agent and directory tool
 - `src/wonderful_agent/api/` - local SSE API and in-memory sessions
+- `src/wonderful_agent/ui/` - local Gradio interface and API client
 - `src/wonderful_agent/config.py` - environment-backed settings
 - `data/` - example doctor/clinic dataset
 - `docs/` - requirements and testing strategy

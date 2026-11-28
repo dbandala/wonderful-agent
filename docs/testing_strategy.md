@@ -1,8 +1,10 @@
 # Testing strategy
 
-Run `uv run pytest` for deterministic, offline tests. Fake models and directory
+Install the UI extra with `uv sync --dev --extra ui`, then run `uv run --extra
+ui pytest` for deterministic, offline tests. Fake models and directory
 services exercise the LangChain tool loop, source-record rendering, limits,
-ambiguity, failure handling and the HTTP/SSE session lifecycle. Existing
+ambiguity, failure handling and the HTTP/SSE session lifecycle. UI tests cover
+SSE parsing and recovery, conversation isolation and reset. Existing
 ingestion and retrieval tests remain part of the suite. Tests do not establish
 clinical safety, model reliability or directory completeness.
 
@@ -33,3 +35,8 @@ External LangSmith tracing is disabled around API agent runs. Operational logs
 record safe failure codes rather than prompts or tool results. The service
 does not provide full LLM/RAG tracing; introducing external tracing would need
 a separate privacy review and explicit user consent.
+
+For an optional manual UI check, run both local servers as described in the
+README, send synthetic prompts and follow-ups, inspect tool activity and
+returned records, and reset the conversation. These live calls require provider
+credentials and may incur charges.

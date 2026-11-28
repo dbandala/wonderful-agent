@@ -26,10 +26,12 @@ wonderful-agent = "wonderful_agent:main"
 ingest-kb = "wonderful_agent.kb.cli:main"
 search-kb = "wonderful_agent.retrieval.cli:main"
 agent-api = "wonderful_agent.api.app:main"
+agent-ui = "wonderful_agent.ui.app:main"
 
 [project.optional-dependencies]
 ui = [
     "gradio>=6.32.0",
+    "httpx>=0.29.0",
 ]
 
 [build-system]

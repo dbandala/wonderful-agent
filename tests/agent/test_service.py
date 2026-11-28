@@ -5,7 +5,7 @@ from langchain.agents.middleware.tool_call_limit import ToolCallLimitExceededErr
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage
 
-from wonderful_agent.agent.service import DirectoryAgent, DirectoryFailure, InvalidAgentResult
+from wonderful_agent.agent.service import DirectoryAgent, DirectoryFailure, InvalidAgentResult, ToolActivity
 from wonderful_agent.retrieval.search import DoctorSearchResult
 
 
@@ -92,3 +92,27 @@ def test_no_search_never_displays_untrusted_model_output():
     )
     assert "pills" not in answer.text
     assert "emergency" in answer.text
+
+
+def test_tool_activity_reports_count_without_search_arguments():
+    answer, phases = run_agent(
+        [tool_call(query="private text"), AIMessage(content="done")], FakeDirectory([doctor()])
+    )
+    activity = [phase for phase in phases if isinstance(phase, ToolActivity)]
+    assert [item.state for item in activity] == ["started", "completed"]
+    assert activity[-1].candidate_count == 1
+    assert "private text" not in str(activity)
+    assert answer.records
+
+
+def test_failed_search_reports_failed_activity():
+    agent = DirectoryAgent(
+        ToolModel(responses=[tool_call(query="private text")]),
+        FakeDirectory(RuntimeError("provider secret")),
+    )
+    phases = []
+    with pytest.raises(DirectoryFailure):
+        asyncio.run(agent.run([], "hello", phases.append))
+    activity = [phase for phase in phases if isinstance(phase, ToolActivity)]
+    assert [item.state for item in activity] == ["started", "failed"]
+    assert "provider secret" not in str(activity)

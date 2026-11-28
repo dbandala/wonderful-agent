@@ -17,7 +17,9 @@ from langchain.agents.middleware.tool_call_limit import ToolCallLimitExceededErr
 from langsmith import tracing_context
 from pydantic import BaseModel, Field, field_validator
 
-from ..agent.service import Answer, DirectoryAgent, DirectoryFailure, InvalidAgentResult, make_model
+from ..agent.service import (
+    Answer, DirectoryAgent, DirectoryFailure, InvalidAgentResult, ToolActivity, make_model,
+)
 from ..config import Settings
 from ..retrieval.search import DoctorSearch
 from .sessions import APIError, SafeError, SessionStore
@@ -27,7 +29,8 @@ logger = logging.getLogger(__name__)
 
 class Agent(Protocol):
     async def run(
-        self, history: Sequence[tuple[str, str]], message: str, progress: Callable[[str], None]
+        self, history: Sequence[tuple[str, str]], message: str,
+        progress: Callable[[str | ToolActivity], None],
     ) -> Answer: ...
 
 
@@ -126,7 +129,7 @@ def create_app(
         response_class=StreamingResponse,
         responses={
             200: {
-                "description": "SSE events: started, status, answer, and done or error.",
+                "description": "SSE events: started, status, activity, answer, and done or error.",
                 "content": {"text/event-stream": {"schema": {"type": "string"}}},
             },
             404: {"description": "Conversation not found or expired."},
@@ -145,7 +148,7 @@ def create_app(
             task: asyncio.Task[Answer] | None = None
             settled = False
             turn_id = str(body.turn_id)
-            queue: asyncio.Queue[str] = asyncio.Queue()
+            queue: asyncio.Queue[str | ToolActivity] = asyncio.Queue()
             try:
                 yield _event("started", {"turn_id": turn_id})
 
@@ -158,13 +161,20 @@ def create_app(
                 task = asyncio.create_task(run())
                 while not task.done():
                     try:
-                        phase = await asyncio.wait_for(queue.get(), timeout=1)
-                        yield _event("status", {"phase": phase})
+                        progress = await asyncio.wait_for(queue.get(), timeout=1)
+                        if isinstance(progress, ToolActivity):
+                            yield _event("activity", progress.model_dump(exclude_none=True))
+                        else:
+                            yield _event("status", {"phase": progress})
                     except TimeoutError:
                         if not task.done():
                             yield ": heartbeat\n\n"
                 while not queue.empty():
-                    yield _event("status", {"phase": queue.get_nowait()})
+                    progress = queue.get_nowait()
+                    if isinstance(progress, ToolActivity):
+                        yield _event("activity", progress.model_dump(exclude_none=True))
+                    else:
+                        yield _event("status", {"phase": progress})
                 answer = await task
                 sessions.complete(conversation_id, body.turn_id, body.message, answer)
                 settled = True

@@ -2,7 +2,7 @@ import asyncio
 import json
 import unicodedata
 from collections.abc import Callable, Sequence
-from typing import Protocol
+from typing import Literal, Protocol
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
@@ -53,6 +53,12 @@ class SearchArguments(BaseModel):
 class Answer(BaseModel):
     text: str
     records: list[DoctorRecord] = Field(default_factory=list)
+
+
+class ToolActivity(BaseModel):
+    tool: Literal["search_doctors"] = "search_doctors"
+    state: Literal["started", "completed", "failed"]
+    candidate_count: int | None = Field(default=None, ge=0, strict=True)
 
 
 class DirectoryFailure(Exception):
@@ -107,7 +113,7 @@ class DirectoryAgent:
         self,
         history: Sequence[tuple[str, str]],
         message: str,
-        progress: Callable[[str], None],
+        progress: Callable[[str | ToolActivity], None],
     ) -> Answer:
         searches: list[tuple[str | None, list[DoctorRecord]]] = []
 
@@ -125,6 +131,7 @@ class DirectoryAgent:
             if not query.strip():
                 raise InvalidAgentResult("Empty search query")
             progress("searching")
+            progress(ToolActivity(state="started"))
             try:
                 results = await asyncio.to_thread(
                     self._directory.search,
@@ -135,9 +142,11 @@ class DirectoryAgent:
                     language=language,
                     top_k=top_k,
                 )
+                records = [DoctorRecord.model_validate(item.model_dump()) for item in results]
             except Exception as exc:
+                progress(ToolActivity(state="failed"))
                 raise DirectoryFailure("Directory search failed") from exc
-            records = [DoctorRecord.model_validate(item.model_dump()) for item in results]
+            progress(ToolActivity(state="completed", candidate_count=len(results)))
             searches.append((doctor_name, records))
             return json.dumps({"result_count": len(records)})
 

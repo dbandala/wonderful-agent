@@ -15,8 +15,10 @@ this is not a guarantee of correct or complete results.
 
 The assistant is not a clinician and does not diagnose or recommend treatment.
 Emergency situations require local emergency services. The API uses in-memory
-sessions and SSE progress with a buffered final answer. Voice, a frontend, live
-scheduling, authentication and production deployment are future work.
+sessions and SSE progress with a buffered final answer. A local Gradio UI
+displays progress, privacy-limited tool lifecycle events and returned directory
+records. Voice, live scheduling, authentication and production deployment are
+future work.
 
 The prototype has no privacy or regulatory compliance claim. Use synthetic
 data only and never expose the local service to an untrusted network.

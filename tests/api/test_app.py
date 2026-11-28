@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from wonderful_agent.agent.service import Answer, DirectoryFailure
+from wonderful_agent.agent.service import Answer, DirectoryFailure, ToolActivity
 from wonderful_agent.api.app import create_app
 from wonderful_agent.api.sessions import APIError, SessionStore
 from wonderful_agent.config import Settings
@@ -71,6 +71,29 @@ def test_sse_failure_is_safe_and_does_not_commit_history():
         client.post(url, json={"turn_id": str(uuid4()), "message": "second"})
         assert agent.histories[-1] == []
         assert client.post(url, json={"turn_id": str(uuid4()), "message": "   "}).status_code == 422
+
+
+def test_activity_events_are_additive_and_ordered():
+    class ActivityAgent:
+        async def run(self, history, message, progress):
+            progress("searching")
+            progress(ToolActivity(state="started"))
+            progress(ToolActivity(state="completed", candidate_count=0))
+            return Answer(text="No matches")
+
+    with TestClient(create_app(Settings(), agent=ActivityAgent())) as client:
+        identifier = client.post("/api/v1/conversations").json()["conversation_id"]
+        response = client.post(
+            f"/api/v1/conversations/{identifier}/turns",
+            json={"turn_id": str(uuid4()), "message": "private query"},
+        )
+        received = events(response)
+        assert [kind for kind, _ in received] == [
+            "started", "status", "activity", "activity", "answer", "done",
+        ]
+        assert received[2][1] == {"tool": "search_doctors", "state": "started"}
+        assert received[3][1]["candidate_count"] == 0
+        assert "private query" not in response.text
 
 
 def test_session_limits_expiry_and_concurrent_turn_conflicts():
