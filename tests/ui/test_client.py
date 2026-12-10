@@ -89,3 +89,19 @@ def test_unknown_outcome_and_explicit_rejection():
 def test_only_loopback_api_is_accepted():
     with pytest.raises(ValueError):
         APIClient("http://example.com:8000")
+
+
+def test_city_tool_activity_is_accepted():
+    turn = uuid4()
+    body = (
+        'event: activity\ndata: {"tool":"list_cities","state":"started"}\n\n'
+        'event: error\ndata: ' + json.dumps({
+            "turn_id": str(turn), "code": "directory_unavailable", "message": "Unavailable",
+            "retryable": True,
+        }) + '\n\n'
+    )
+    client = client_with(lambda request: httpx.Response(
+        200, text=body, headers={"content-type": "text/event-stream"}
+    ))
+    result = list(client.submit("conversation", turn, "cities"))
+    assert [event.name for event in result] == ["activity", "failed"]

@@ -4,9 +4,11 @@ import pytest
 from langchain.agents.middleware.tool_call_limit import ToolCallLimitExceededError
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage
+from uuid import uuid4
 
 from wonderful_agent.agent.service import DirectoryAgent, DirectoryFailure, InvalidAgentResult, ToolActivity
 from wonderful_agent.retrieval.search import DoctorSearchResult
+from wonderful_agent.kb.directory import CityPage
 
 
 class ToolModel(FakeMessagesListChatModel):
@@ -84,6 +86,10 @@ def test_invalid_tool_arguments_and_tool_budget_fail_explicitly():
         )
     with pytest.raises(ToolCallLimitExceededError):
         run_agent([tool_call(query="x")], FakeDirectory([]))
+    with pytest.raises(InvalidAgentResult):
+        run_agent(
+            [tool_call(query="x", speciality="  "), AIMessage(content="done")], FakeDirectory([])
+        )
 
 
 def test_no_search_never_displays_untrusted_model_output():
@@ -116,3 +122,23 @@ def test_failed_search_reports_failed_activity():
     activity = [phase for phase in phases if isinstance(phase, ToolActivity)]
     assert [item.state for item in activity] == ["started", "failed"]
     assert "provider secret" not in str(activity)
+
+
+def test_city_tool_returns_structured_directory_values_not_model_prose():
+    class Cities:
+        def cities(self, speciality, after=None, limit=100):
+            assert speciality == "cardiology"
+            return CityPage(generation=uuid4(), speciality=speciality, cities=["Cluj", "Iasi"])
+
+    call = AIMessage(content="", tool_calls=[{
+        "name": "list_cities", "args": {"speciality": "cardiology"}, "id": "call-1",
+    }])
+    agent = DirectoryAgent(ToolModel(responses=[call, AIMessage(content="Invented city")]),
+                           FakeDirectory([]), Cities())
+    phases = []
+    answer = asyncio.run(agent.run([], "Where can I find a cardiologist?", phases.append))
+    assert answer.city_page.cities == ["Cluj", "Iasi"]
+    assert "Cluj" in answer.text
+    assert "Invented city" not in answer.model_dump_json()
+    assert [item.state for item in phases if isinstance(item, ToolActivity)] == ["started", "completed"]
+    assert any(isinstance(item, ToolActivity) and item.tool == "list_cities" for item in phases)

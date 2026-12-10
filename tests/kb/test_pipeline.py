@@ -1,8 +1,10 @@
 import pytest
+from uuid import uuid4
 
 from wonderful_agent.kb.pipeline import run_generation_path
 
 VALID_RECORD = {
+    "record_id": "d27f1485-bbad-4905-91ed-d68bb17a6259",
     "first_name": "Ionut",
     "last_name": "Dumitrescu",
     "clinic_name": "Clinica Cluj-Napoca Care",
@@ -58,43 +60,41 @@ class FakeVectorStore:
         return 0
 
 
-def test_run_generation_path_happy_case():
-    datasource = FakeDataSource([VALID_RECORD, VALID_RECORD])
+def test_run_generation_path_happy_case(tmp_path):
+    second = {**VALID_RECORD, "record_id": str(uuid4())}
+    datasource = FakeDataSource([VALID_RECORD, second])
     embedder = FakeEmbedder()
     vector_store = FakeVectorStore()
 
-    result = run_generation_path(datasource, embedder, vector_store)
+    result = run_generation_path(datasource, embedder, vector_store, tmp_path / "snapshot.sqlite", uuid4())
 
     assert result.fetched == 2
     assert result.valid == 2
-    assert result.invalid == 0
     assert result.upserted == 2
-    assert result.deleted == 0
     assert vector_store.ensured_dimension == 3
     assert len(vector_store.upserted[0]) == 2  # ids
-    assert vector_store.reconciled_with == set(vector_store.upserted[0])
+    assert vector_store.reconciled_with is None
 
 
-def test_run_generation_path_skips_invalid_records():
+def test_run_generation_path_rejects_invalid_records_before_writes(tmp_path):
     datasource = FakeDataSource([VALID_RECORD, INVALID_RECORD])
     embedder = FakeEmbedder()
     vector_store = FakeVectorStore()
 
-    result = run_generation_path(datasource, embedder, vector_store)
-
-    assert result.fetched == 2
-    assert result.valid == 1
-    assert result.invalid == 1
-    assert result.upserted == 1
+    with pytest.raises(ValueError, match="Invalid source record"):
+        run_generation_path(datasource, embedder, vector_store, tmp_path / "snapshot.sqlite", uuid4())
+    assert vector_store.upserted is None
+    assert embedder.calls == []
 
 
-def test_run_generation_path_aborts_when_nothing_is_valid():
-    datasource = FakeDataSource([INVALID_RECORD])
+@pytest.mark.parametrize("records", [[], [VALID_RECORD, VALID_RECORD], [{k: v for k, v in VALID_RECORD.items() if k != "record_id"}]])
+def test_run_generation_path_rejects_empty_or_bad_ids(tmp_path, records):
+    datasource = FakeDataSource(records)
     embedder = FakeEmbedder()
     vector_store = FakeVectorStore()
 
-    with pytest.raises(RuntimeError):
-        run_generation_path(datasource, embedder, vector_store)
+    with pytest.raises(ValueError):
+        run_generation_path(datasource, embedder, vector_store, tmp_path / "snapshot.sqlite", uuid4())
 
     assert vector_store.upserted is None
     assert vector_store.reconciled_with is None

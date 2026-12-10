@@ -31,15 +31,24 @@ def test_build_metadata_filter_with_no_args_returns_none():
 def test_build_metadata_filter_builds_eq_clauses():
     filter_ = build_metadata_filter(speciality="Cardiology", location="Cluj-Napoca", county="Cluj")
     assert filter_ == {
-        "speciality": {"$eq": "Cardiology"},
-        "location": {"$eq": "Cluj-Napoca"},
-        "county": {"$eq": "Cluj"},
+        "speciality_normalized": {"$eq": "cardiology"},
+        "location_normalized": {"$eq": "cluj-napoca"},
+        "county_normalized": {"$eq": "cluj"},
     }
 
 
 def test_build_metadata_filter_language_uses_in_clause():
     filter_ = build_metadata_filter(language="Italian")
-    assert filter_ == {"languages": {"$in": ["Italian"]}}
+    assert filter_ == {"languages_normalized": {"$in": ["italian"]}}
+
+
+def test_filters_normalize_case_unicode_and_aliases():
+    assert build_metadata_filter(speciality=" Cardiologist ", location="ＣＬＵＪ-Napoca") == {
+        "speciality_normalized": {"$eq": "cardiology"},
+        "location_normalized": {"$eq": "cluj-napoca"},
+    }
+    with pytest.raises(ValueError):
+        build_metadata_filter(speciality="  ")
 
 
 class FakeEmbedder:
@@ -74,6 +83,7 @@ def _make_search(matches, settings_overrides=None):
     embedder = FakeEmbedder()
     search = DoctorSearch.__new__(DoctorSearch)
     search._settings = settings
+    search._namespace = settings.pinecone_namespace
     search._embedder = embedder
     search._index = FakeIndex(matches)
     return search, embedder
@@ -102,7 +112,7 @@ def test_search_passes_filter_and_namespace_to_index_query():
     kwargs = search._index.last_query_kwargs
     assert kwargs["top_k"] == 7
     assert kwargs["namespace"] == "doctors"
-    assert kwargs["filter"] == {"speciality": {"$eq": "Cardiology"}}
+    assert kwargs["filter"] == {"speciality_normalized": {"$eq": "cardiology"}}
     assert kwargs["include_metadata"] is True
 
 

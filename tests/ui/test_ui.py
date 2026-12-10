@@ -1,7 +1,9 @@
 from copy import deepcopy
+from uuid import uuid4
 
 from wonderful_agent.ui.app import create_ui, new_state
 from wonderful_agent.ui.client import ClientError, Event
+from wonderful_agent.kb.directory import CityPage
 
 
 class FakeAPI:
@@ -72,3 +74,23 @@ def test_reset_preserves_state_if_backend_delete_fails():
     assert "already running" in result[4]
     api.fail_delete = False
     assert functions["reset"](state)[1] == new_state()
+
+
+def test_city_results_are_plain_text_and_next_page_is_available():
+    api = FakeAPI()
+    generation = uuid4()
+    api.outcome = Event("completed", {
+        "text": "Directory cities:\n<img src=example>", "records": [],
+        "city_page": {"generation": str(generation), "speciality": "cardiology",
+                      "cities": ["<img src=example>"], "next_after": "cluj"},
+    })
+    api.cities = lambda page: CityPage(
+        generation=generation, speciality=page.speciality, cities=["Iasi"],
+    )
+    functions = callbacks(api)
+    first = list(functions["submit"]("cities", new_state()))[-1]
+    assert "<img src=example>" in first[0][-1]["content"]
+    assert first[-1]["interactive"]
+    second = functions["more_cities"](first[1])
+    assert "Iasi" in second[0][-1]["content"]
+    assert not second[-1]["interactive"]

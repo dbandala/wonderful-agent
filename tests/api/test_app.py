@@ -9,6 +9,8 @@ from wonderful_agent.agent.service import Answer, DirectoryFailure, ToolActivity
 from wonderful_agent.api.app import create_app
 from wonderful_agent.api.sessions import APIError, SessionStore
 from wonderful_agent.config import Settings
+from wonderful_agent.kb.directory import DirectorySnapshot, build_snapshot
+from wonderful_agent.schema import SourceDoctorRecord
 
 
 class FakeAgent:
@@ -94,6 +96,35 @@ def test_activity_events_are_additive_and_ordered():
         assert received[2][1] == {"tool": "search_doctors", "state": "started"}
         assert received[3][1]["candidate_count"] == 0
         assert "private query" not in response.text
+
+
+def test_city_endpoint_pages_and_rejects_other_generation(tmp_path):
+    generation = uuid4()
+    records = [
+        SourceDoctorRecord(
+            record_id=uuid4(), first_name="Ana", last_name="Example", clinic_name="Clinic",
+            location=city, speciality="Cardiology", address="Street", phone="123",
+            email="ana@example.com", postal_code="123", county="Cluj", years_experience=1,
+            education="School", languages=["English"], availability="Monday", rating=4,
+        )
+        for city in ("Cluj", "Iasi")
+    ]
+    path = tmp_path / "directory.sqlite"
+    build_snapshot(path, generation, records)
+    snapshot = DirectorySnapshot(path, generation, len(records))
+    with TestClient(create_app(Settings(), agent=FakeAgent(), city_directory=snapshot)) as client:
+        first = client.get("/api/v1/cities", params={"speciality": "cardiologist", "limit": 1})
+        assert first.status_code == 200
+        assert first.json()["cities"] == ["Cluj"]
+        second = client.get("/api/v1/cities", params={
+            "speciality": "cardiology", "after": first.json()["next_after"],
+            "generation": str(generation), "limit": 1,
+        })
+        assert second.json()["cities"] == ["Iasi"]
+        assert second.json()["next_after"] is None
+        assert client.get("/api/v1/cities", params={
+            "speciality": "cardiology", "generation": str(uuid4()),
+        }).status_code == 409
 
 
 def test_session_limits_expiry_and_concurrent_turn_conflicts():
