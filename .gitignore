@@ -12,3 +12,6 @@ wheels/
 # Secrets
 .env
 
+# Local immutable knowledge-base generations
+data/generations/
+
