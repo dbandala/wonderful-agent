@@ -27,6 +27,7 @@ ingest-kb = "wonderful_agent.kb.cli:main"
 search-kb = "wonderful_agent.retrieval.cli:main"
 agent-api = "wonderful_agent.api.app:main"
 agent-ui = "wonderful_agent.ui.app:main"
+migrate-source-ids = "wonderful_agent.kb.migrate_ids:main"
 
 [project.optional-dependencies]
 ui = [

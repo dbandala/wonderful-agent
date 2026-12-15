@@ -1,8 +1,10 @@
 import argparse
 import logging
 import sys
+from pathlib import Path
 
 from ..config import Settings
+from ..kb.generation import load_active
 from .search import DoctorSearch
 
 logger = logging.getLogger(__name__)
@@ -33,7 +35,9 @@ def main() -> None:
         logger.error("OPENAI_API_KEY and PINECONE_API_KEY must both be set.")
         sys.exit(1)
 
-    search = DoctorSearch(settings)
+    generation, _ = load_active(Path(settings.generation_root), settings.pinecone_index_name,
+                                settings.openai_embedding_model, settings.pinecone_namespace)
+    search = DoctorSearch(settings, namespace=generation.namespace)
     results = search.search(
         query=args.query,
         speciality=args.speciality,

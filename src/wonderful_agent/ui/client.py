@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from ..agent.service import Answer, ToolActivity
 from ..api.sessions import SafeError
+from ..kb.directory import CityPage
 
 
 class ClientError(Exception):
@@ -139,6 +140,22 @@ class APIClient:
                 self._check(response)
         except httpx.HTTPError as exc:
             raise ClientError("Unable to delete the conversation. Check that the API is running.") from exc
+
+    def cities(self, page: CityPage) -> CityPage:
+        if page.next_after is None:
+            raise ClientError("There are no more cities.")
+        try:
+            with self._client() as client:
+                response = client.get("/api/v1/cities", params={
+                    "speciality": page.speciality, "after": page.next_after,
+                    "generation": str(page.generation),
+                })
+                if response.status_code == 409:
+                    raise ClientError("The directory changed. Start a new city query.", 409)
+                self._check(response)
+                return CityPage.model_validate(response.json())
+        except (httpx.HTTPError, ValueError, ValidationError) as exc:
+            raise ClientError("Unable to retrieve more cities.") from exc
 
     def status(self, conversation: str, turn: UUID) -> Event:
         try:

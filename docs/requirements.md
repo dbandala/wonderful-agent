@@ -16,9 +16,12 @@ this is not a guarantee of correct or complete results.
 The assistant is not a clinician and does not diagnose or recommend treatment.
 Emergency situations require local emergency services. The API uses in-memory
 sessions and SSE progress with a buffered final answer. A local Gradio UI
-displays progress, privacy-limited tool lifecycle events and returned directory
-records. Voice, live scheduling, authentication and production deployment are
-future work.
+displays progress, privacy-limited tool lifecycle events, returned directory
+records and paginated distinct city results from a matching SQLite snapshot.
+Source records have persistent unique IDs and normalized search metadata.
+Each API process pins one published snapshot/vector generation at startup.
+Voice, live scheduling, authentication and production deployment are future
+work.
 
 The prototype has no privacy or regulatory compliance claim. Use synthetic
 data only and never expose the local service to an untrusted network.

@@ -1,12 +1,11 @@
-import hashlib
+from uuid import UUID
 
-from ..schema import DoctorRecord
+from ..normalization import normalize_filter
+from ..schema import DoctorRecord, SourceDoctorRecord
 
 
-def build_point_id(record: DoctorRecord) -> str:
-    """Stable id derived from the doctor's email, so re-upserting the same
-    doctor on every full-resync run overwrites rather than duplicates."""
-    return hashlib.sha256(record.email.lower().encode("utf-8")).hexdigest()
+def build_point_id(record: SourceDoctorRecord) -> str:
+    return str(record.record_id)
 
 
 def build_embedding_text(record: DoctorRecord) -> str:
@@ -20,10 +19,15 @@ def build_embedding_text(record: DoctorRecord) -> str:
     )
 
 
-def build_metadata(record: DoctorRecord, embedding_text: str) -> dict:
+def build_metadata(record: SourceDoctorRecord, embedding_text: str, generation: UUID) -> dict:
     """Carries every field verbatim (plus the embedding text) so retrieval can
     answer with exact ground-truth values instead of ones reconstructed from a
     paraphrased embedding."""
     metadata = record.model_dump(mode="json")
     metadata["text"] = embedding_text
+    metadata["generation_id"] = str(generation)
+    metadata["speciality_normalized"] = normalize_filter(record.speciality, speciality=True)
+    metadata["location_normalized"] = normalize_filter(record.location)
+    metadata["county_normalized"] = normalize_filter(record.county)
+    metadata["languages_normalized"] = [normalize_filter(language) for language in record.languages]
     return metadata

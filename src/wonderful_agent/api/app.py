@@ -7,9 +7,10 @@ from collections.abc import Callable, Sequence
 from typing import Literal, Protocol
 from urllib.parse import urlparse
 from uuid import UUID
+from pathlib import Path
 
 import uvicorn
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from langchain.agents.middleware.model_call_limit import ModelCallLimitExceededError
@@ -21,6 +22,8 @@ from ..agent.service import (
     Answer, DirectoryAgent, DirectoryFailure, InvalidAgentResult, ToolActivity, make_model,
 )
 from ..config import Settings
+from ..kb.directory import CityPage, DirectorySnapshot
+from ..kb.generation import load_active
 from ..retrieval.search import DoctorSearch
 from .sessions import APIError, SafeError, SessionStore
 
@@ -64,6 +67,7 @@ def create_app(
     settings: Settings | None = None,
     agent: Agent | None = None,
     store: SessionStore | None = None,
+    city_directory: DirectorySnapshot | None = None,
 ) -> FastAPI:
     settings = settings or Settings()
     parsed = urlparse(settings.frontend_origin)
@@ -82,11 +86,18 @@ def create_app(
                 raise ValueError("OPENAI_API_KEY and PINECONE_API_KEY are required for the API.")
             if not settings.openai_chat_model.strip():
                 raise ValueError("OPENAI_CHAT_MODEL must not be empty.")
-            app.state.agent = DirectoryAgent(
-                make_model(settings), DoctorSearch(settings, timeout=30)
+            generation, snapshot = load_active(
+                Path(settings.generation_root), settings.pinecone_index_name,
+                settings.openai_embedding_model, settings.pinecone_namespace,
             )
+            app.state.agent = DirectoryAgent(
+                make_model(settings), DoctorSearch(settings, timeout=30, namespace=generation.namespace),
+                snapshot,
+            )
+            app.state.city_directory = snapshot
         else:
             app.state.agent = agent
+            app.state.city_directory = city_directory
         app.state.store = store if store is not None else SessionStore()
         yield
 
@@ -106,6 +117,23 @@ def create_app(
     @app.post("/api/v1/conversations", status_code=201, response_model=ConversationCreated)
     async def create_conversation(request: Request) -> dict[str, str]:
         return {"conversation_id": request.app.state.store.create()}
+
+    @app.get("/api/v1/cities", response_model=CityPage)
+    async def list_cities(
+        request: Request, speciality: str = Query(min_length=1, max_length=100),
+        after: str | None = Query(default=None, max_length=200),
+        limit: int = Query(default=100, ge=1, le=100),
+        generation: UUID | None = None,
+    ) -> CityPage:
+        directory = request.app.state.city_directory
+        if directory is None:
+            raise HTTPException(status_code=503, detail="City directory is unavailable.")
+        if generation is not None and generation != directory.generation:
+            raise HTTPException(status_code=409, detail="Directory generation changed; start a new query.")
+        try:
+            return await asyncio.to_thread(directory.cities, speciality, after, limit)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="Invalid city query.") from exc
 
     @app.delete("/api/v1/conversations/{conversation_id}", status_code=204)
     async def delete_conversation(conversation_id: str, request: Request) -> Response:

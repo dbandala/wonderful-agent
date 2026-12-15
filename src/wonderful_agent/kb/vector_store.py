@@ -1,4 +1,5 @@
 import logging
+import time
 
 from pinecone import ServerlessSpec
 
@@ -37,6 +38,11 @@ class PineconeKnowledgeBase:
             )
         self._index = get_index(self._pc, self._index_name)
 
+    def attach_index(self) -> None:
+        if not self._pc.has_index(self._index_name):
+            raise ValueError("Generation index does not exist.")
+        self._index = get_index(self._pc, self._index_name)
+
     def upsert_batch(self, ids: list[str], vectors: list[list[float]], metadatas: list[dict]) -> None:
         records = [
             {"id": id_, "values": values, "metadata": metadata}
@@ -55,11 +61,22 @@ class PineconeKnowledgeBase:
             ids.update(item.id for item in page.vectors)
         return ids
 
-    def reconcile_deletions(self, current_ids: set[str]) -> int:
-        """Deletes vectors for records no longer present in the current run,
-        so removed doctors don't linger as stale ground truth."""
-        stale_ids = self.existing_ids() - current_ids
-        if stale_ids:
-            logger.info("Deleting %d stale vector(s)", len(stale_ids))
-            self._index.delete(ids=list(stale_ids), namespace=self._namespace)
-        return len(stale_ids)
+    def verify(self, expected: set[str], samples: dict[str, tuple[str, str]], generation: str,
+               timeout: int = 120) -> None:
+        deadline = time.monotonic() + timeout
+        while True:
+            actual = self.existing_ids()
+            if actual == expected:
+                fetched = self._index.fetch(ids=list(samples), namespace=self._namespace)
+                if all(
+                    (vector := fetched.vectors.get(identifier)) is not None
+                    and vector.metadata is not None
+                    and vector.metadata.get("generation_id") == generation
+                    and vector.metadata.get("speciality_normalized") == values[0]
+                    and vector.metadata.get("location_normalized") == values[1]
+                    for identifier, values in samples.items()
+                ):
+                    return
+            if time.monotonic() >= deadline:
+                raise TimeoutError("Staged namespace is incomplete or has invalid metadata.")
+            time.sleep(2)

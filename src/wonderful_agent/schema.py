@@ -1,4 +1,5 @@
 from pydantic import BaseModel, EmailStr, Field
+from uuid import UUID
 
 
 class DoctorRecord(BaseModel):
@@ -17,3 +18,7 @@ class DoctorRecord(BaseModel):
     languages: list[str]
     availability: str
     rating: float = Field(ge=0, le=5)
+
+
+class SourceDoctorRecord(DoctorRecord):
+    record_id: UUID

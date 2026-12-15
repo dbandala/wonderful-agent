@@ -17,7 +17,8 @@ class Settings(BaseSettings):
     pinecone_cloud: str = "aws"
     pinecone_region: str = "us-east-1"
 
-    data_source_path: str = "data/healthcare_data.json"
+    data_source_path: str = "data/healthcare_data_v2.json"
+    generation_root: str = "data/generations"
     embedding_batch_size: int = 100
     upsert_batch_size: int = 100
     log_level: str = "INFO"

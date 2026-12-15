@@ -1,6 +1,7 @@
 from ..config import Settings
 from ..embedder import OpenAIEmbedder
 from ..pinecone_client import build_client, get_index
+from ..normalization import normalize_filter
 from ..schema import DoctorRecord
 
 
@@ -17,14 +18,14 @@ def build_metadata_filter(
     """Exact-match filter for structured fields. Returns None (no filter,
     pure semantic search) when none of the fields are given."""
     filter_: dict = {}
-    if speciality:
-        filter_["speciality"] = {"$eq": speciality}
-    if location:
-        filter_["location"] = {"$eq": location}
-    if county:
-        filter_["county"] = {"$eq": county}
-    if language:
-        filter_["languages"] = {"$in": [language]}
+    if speciality is not None:
+        filter_["speciality_normalized"] = {"$eq": normalize_filter(speciality, speciality=True)}
+    if location is not None:
+        filter_["location_normalized"] = {"$eq": normalize_filter(location)}
+    if county is not None:
+        filter_["county_normalized"] = {"$eq": normalize_filter(county)}
+    if language is not None:
+        filter_["languages_normalized"] = {"$in": [normalize_filter(language)]}
     return filter_ or None
 
 
@@ -34,9 +35,11 @@ class DoctorSearch:
         settings: Settings,
         embedder: OpenAIEmbedder | None = None,
         timeout: float | None = None,
+        namespace: str | None = None,
     ) -> None:
         self._settings = settings
         self._timeout = timeout
+        self._namespace = namespace if namespace is not None else settings.pinecone_namespace
         if embedder is None:
             if not settings.openai_api_key:
                 raise ValueError("OPENAI_API_KEY is required for search.")
@@ -69,7 +72,7 @@ class DoctorSearch:
         response = self._index.query(
             vector=vector,
             top_k=top_k,
-            namespace=self._settings.pinecone_namespace,
+            namespace=self._namespace,
             filter=filter_,
             include_metadata=True,
             **kwargs,
