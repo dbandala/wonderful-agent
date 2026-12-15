@@ -12,7 +12,15 @@ class FakeAPI:
         self.deleted = []
         self.fail_delete = False
         self.outcome = Event("completed", {"text": "Safe notice", "records": [
-            {"clinic_name": "<img src=https://example.com/tracker>"}
+            {
+                "first_name": "Ana", "last_name": "Matei",
+                "speciality": "Pediatrics", "clinic_name": "<img src=https://example.com/tracker>",
+                "location": "Cluj", "availability": "Mon 9-5",
+            },
+            {
+                "first_name": "Bob", "last_name": "Smith", "speciality": "Cardiology",
+                "clinic_name": "Example Clinic", "location": "Iasi", "availability": "Tue 10-4",
+            },
         ]})
 
     def create(self):
@@ -43,9 +51,36 @@ def test_chat_isolates_sessions_and_shows_records_as_text():
     first = list(submit("hello", new_state()))[-1]
     second = list(submit("hello", new_state()))[-1]
     assert first[1]["conversation"] != second[1]["conversation"]
-    assert first[0][-1]["content"] == "Safe notice"
+    assert first[0][-1]["content"] == (
+        "Possible directory matches (up to five; other matches may exist):\n\n"
+        "1. Dr. Ana Matei — Pediatrics, <img src=https://example.com/tracker>, Cluj\n"
+        "Directory hours: Mon 9-5\n\n"
+        "2. Dr. Bob Smith — Cardiology, Example Clinic, Iasi\n"
+        "Directory hours: Tue 10-4\n\n"
+        "Safe notice"
+    )
     assert "<img src=https://example.com/tracker>" in first[3]
     assert "search_doctors: started" in first[2]
+
+
+def test_chat_renders_record_fields_as_plain_text():
+    ui = create_ui(FakeAPI())
+    chat = next(component for component in ui.config["components"]
+                if component["type"] == "chatbot")
+    assert chat["props"]["render_markdown"] is False
+    assert chat["props"]["allow_tags"] is False
+
+
+def test_recovered_records_are_formatted_like_streamed_records():
+    api = FakeAPI()
+    functions = callbacks(api)
+    state = new_state()
+    state["conversation"] = "conversation-1"
+    state["pending"] = str(uuid4())
+    recovered = functions["check"](state)
+    streamed = list(functions["submit"]("hello", new_state()))[-1]
+    assert recovered[0][-1]["content"] == streamed[0][-1]["content"]
+    assert recovered[3] == streamed[3]
 
 
 def test_unresolved_turn_blocks_submission_and_can_be_recovered():
